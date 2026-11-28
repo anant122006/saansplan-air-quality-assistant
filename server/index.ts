@@ -74,6 +74,15 @@ const PlanRequestSchema = z.object({
   preferredLanguage: z.enum(['en', 'hinglish']).default('en')
 });
 
+// Health Check Endpoint (For Cloud & Render Deployments)
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({
+    status: 'ok',
+    service: 'SaansPlan Urban Air Quality Assistant',
+    timestamp: new Date().toISOString()
+  });
+});
+
 // GET /api/forecast/:city — Hourly air quality forecast
 app.get('/api/forecast/:city', async (req: Request, res: Response) => {
   try {
