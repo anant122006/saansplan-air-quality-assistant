@@ -8,13 +8,13 @@ import { ActionsPanel } from './components/ActionsPanel';
 import { AiExplanationCard } from './components/AiExplanationCard';
 import { AccessibilityModal } from './components/AccessibilityModal';
 import { DemoGuideModal } from './components/DemoGuideModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   HouseholdPlanRequest,
   HouseholdPlanResponse
 } from './types';
 import { AlertCircle } from 'lucide-react';
-
-const LOCAL_STORAGE_KEY = 'saansplan_household_prefs_v1';
+import { LOCAL_STORAGE_KEY, API_ENDPOINTS } from './constants';
 
 const DEFAULT_GHAZIABAD_REQUEST: HouseholdPlanRequest = {
   city: 'Ghaziabad',
@@ -74,7 +74,7 @@ export const App: React.FC = () => {
     setError('');
 
     try {
-      const res = await fetch('/api/plan/generate', {
+      const res = await fetch(API_ENDPOINTS.PLAN_GENERATE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(currentRequest)
@@ -241,35 +241,55 @@ export const App: React.FC = () => {
         )}
 
         {/* 1. Air Quality Forecast Header with 24-Hour Profile */}
-        {planResponse && <ForecastHeader forecast={planResponse.airQuality} />}
+        {planResponse && (
+          <ErrorBoundary name="ForecastHeader">
+            <ForecastHeader forecast={planResponse.airQuality} />
+          </ErrorBoundary>
+        )}
 
         {/* 2. Household Profile & Schedule Form */}
-        <HouseholdForm
-          request={request}
-          onChange={setRequest}
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleGeneratePlan(request);
-          }}
-          isLoading={isLoading}
-        />
+        <ErrorBoundary name="HouseholdForm">
+          <HouseholdForm
+            request={request}
+            onChange={setRequest}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleGeneratePlan(request);
+            }}
+            isLoading={isLoading}
+          />
+        </ErrorBoundary>
 
         {/* 3. Side-by-Side Timeline (Usual Day vs Suggested Day) */}
-        {planResponse && <TimelineComparison plan={planResponse} />}
+        {planResponse && (
+          <ErrorBoundary name="TimelineComparison">
+            <TimelineComparison plan={planResponse} />
+          </ErrorBoundary>
+        )}
 
         {/* 4. Inspectable Comparison & Audit Trail */}
-        {planResponse && <ComparisonAuditTable comparisons={planResponse.comparisons} />}
+        {planResponse && (
+          <ErrorBoundary name="ComparisonAuditTable">
+            <ComparisonAuditTable comparisons={planResponse.comparisons} />
+          </ErrorBoundary>
+        )}
 
         {/* 5. Curated Actions: Indoor Air Hack & Sustainable Commute */}
         {planResponse && (
-          <ActionsPanel
-            indoorAction={planResponse.selectedIndoorAction}
-            commuteAction={planResponse.selectedCommuteAction}
-          />
+          <ErrorBoundary name="ActionsPanel">
+            <ActionsPanel
+              indoorAction={planResponse.selectedIndoorAction}
+              commuteAction={planResponse.selectedCommuteAction}
+            />
+          </ErrorBoundary>
         )}
 
         {/* 6. Gemini GenAI Explanation Card */}
-        {planResponse && <AiExplanationCard explanation={planResponse.aiExplanation} />}
+        {planResponse && (
+          <ErrorBoundary name="AiExplanationCard">
+            <AiExplanationCard explanation={planResponse.aiExplanation} />
+          </ErrorBoundary>
+        )}
       </main>
 
       <footer className="border-t border-slate-800 py-6 text-center text-xs text-slate-500 bg-slate-900/60">

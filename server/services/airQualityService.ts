@@ -85,7 +85,12 @@ export class AirQualityService {
       const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&hourly=pm2_5&timezone=Asia%2FKolkata`;
       const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
       if (res.ok) {
-        const data = await res.json() as any;
+        interface OpenMeteoResponse {
+          hourly?: {
+            pm2_5?: Array<number | null>;
+          };
+        }
+        const data = (await res.json()) as OpenMeteoResponse;
         if (data?.hourly?.pm2_5 && Array.isArray(data.hourly.pm2_5)) {
           const pm25List = data.hourly.pm2_5.slice(0, 24);
           hourlyReadings = pm25List.map((val: number | null, index: number) => {

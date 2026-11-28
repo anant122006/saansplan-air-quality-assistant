@@ -189,7 +189,14 @@ INPUT DATA:
         throw new Error(`Gemini API returned status ${response.status}`);
       }
 
-      const jsonResponse = await response.json() as any;
+      interface GeminiApiResponse {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{ text?: string }>;
+          };
+        }>;
+      }
+      const jsonResponse = (await response.json()) as GeminiApiResponse;
       const textOutput = jsonResponse?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!textOutput) {
         throw new Error('Empty Gemini response content');

@@ -71,14 +71,14 @@ function nativeCompression(req: Request, res: Response, next: NextFunction): voi
   const acceptEncoding = (req.headers['accept-encoding'] || '') as string;
   const originalSend = res.send.bind(res);
 
-  res.send = (body: any): Response => {
+  res.send = (body: unknown): Response => {
     if (!body || req.method === 'HEAD' || res.headersSent) {
       return originalSend(body);
     }
 
     const isBuffer = Buffer.isBuffer(body);
     const bodyStr = isBuffer ? body : typeof body === 'string' ? body : JSON.stringify(body);
-    const buffer = isBuffer ? body : Buffer.from(bodyStr);
+    const buffer = isBuffer ? (body as Buffer) : Buffer.from(bodyStr);
 
     // Only compress responses larger than 1 KB
     if (buffer.length < 1024) {
@@ -194,8 +194,9 @@ app.get('/api/forecast/:city', async (req: Request, res: Response) => {
     const forecast = await AirQualityService.getForecast(cityName);
     res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=600');
     res.json(forecast);
-  } catch (error: any) {
-    res.status(500).json({ error: 'Failed to retrieve forecast', message: error.message });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Unknown forecast retrieval error';
+    res.status(500).json({ error: 'Failed to retrieve forecast', message: msg });
   }
 });
 
@@ -278,11 +279,12 @@ app.post('/api/plan/generate', async (req: Request, res: Response) => {
     };
 
     res.json(response);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: 'Validation Error', details: err.errors });
     } else {
-      res.status(500).json({ error: 'Plan Generation Error', message: err.message });
+      const msg = err instanceof Error ? err.message : 'Unknown plan generation error';
+      res.status(500).json({ error: 'Plan Generation Error', message: msg });
     }
   }
 });
@@ -313,13 +315,18 @@ app.get('*', (_req: Request, res: Response) => {
 });
 
 // Centralized error handling
-app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const msg = err instanceof Error ? err.message : 'An unexpected error occurred';
   res.status(500).json({
     error: 'Internal Server Error',
-    message: err?.message || 'An unexpected error occurred'
+    message: msg
   });
 });
 
-app.listen(PORT, () => {
-  // Server initialized
-});
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    // Server initialized
+  });
+}
+
+export { app };
