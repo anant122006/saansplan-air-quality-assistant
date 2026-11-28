@@ -1,7 +1,7 @@
 /**
  * @file scheduleOptimizer.ts
- * @description Deterministic Winter Smog Routine & Slot Optimizer.
- * Evaluates candidate slots of equal duration within allowed windows.
+ * @description High-Performance Deterministic Winter Smog Routine & Slot Optimizer.
+ * Employs an O(1) Prefix-Sum Cumulative Array for instantaneous slot average calculation.
  * Strictly respects fixed time locks, prevents overlaps, and optimizes for lowest average PM2.5.
  */
 
@@ -19,13 +19,19 @@ export interface TimeInterval {
 }
 
 export class ScheduleOptimizer {
+  /**
+   * Converts HH:MM string to minutes since midnight (0-1439).
+   */
   public static timeToMinutes(timeStr: string): number {
     const parts = timeStr.trim().split(':');
     const hours = parseInt(parts[0], 10) || 0;
     const mins = parseInt(parts[1], 10) || 0;
-    return hours * 60 + mins;
+    return Math.max(0, Math.min(1439, hours * 60 + mins));
   }
 
+  /**
+   * Converts minutes since midnight back to normalized HH:MM string.
+   */
   public static minutesToTime(totalMinutes: number): string {
     const normalized = Math.max(0, Math.min(23 * 60 + 59, totalMinutes));
     const hours = Math.floor(normalized / 60);
@@ -34,7 +40,42 @@ export class ScheduleOptimizer {
   }
 
   /**
+   * Pre-computes a 1-minute resolution cumulative prefix-sum table of PM2.5 values.
+   * Enables true O(1) constant-time interval average queries for any arbitrary duration.
+   */
+  public static buildPrefixSum(hourly: HourlyAirQuality[]): Float64Array {
+    // 1441 entries (0 to 1440 minutes)
+    const prefixSum = new Float64Array(1441);
+    prefixSum[0] = 0;
+
+    for (let m = 0; m < 1440; m++) {
+      const hourIndex = Math.min(23, Math.floor(m / 60));
+      const val = hourly[hourIndex]?.pm25 ?? 0;
+      prefixSum[m + 1] = prefixSum[m] + val;
+    }
+
+    return prefixSum;
+  }
+
+  /**
+   * Calculates the weighted average PM2.5 for a specific time slot in O(1) time
+   * using the pre-computed prefix-sum table.
+   */
+  public static calculateAveragePM25WithPrefixSum(
+    startMin: number,
+    durationMinutes: number,
+    prefixSum: Float64Array
+  ): number {
+    if (durationMinutes <= 0) return 0;
+    const endMin = Math.min(1440, startMin + durationMinutes);
+    const sum = prefixSum[endMin] - prefixSum[startMin];
+    const actualDuration = endMin - startMin;
+    return actualDuration > 0 ? Math.round(sum / actualDuration) : 0;
+  }
+
+  /**
    * Calculates the weighted average PM2.5 for a specific time slot across hourly forecast data.
+   * Backward compatible with direct call syntax.
    */
   public static calculateAveragePM25(
     timeStr: string,
@@ -44,7 +85,8 @@ export class ScheduleOptimizer {
     if (!hourly || hourly.length === 0) return null;
 
     const startMin = this.timeToMinutes(timeStr);
-    const endMin = startMin + durationMinutes;
+    const endMin = Math.min(1440, startMin + durationMinutes);
+    if (endMin <= startMin) return null;
 
     let totalWeightedPM25 = 0;
     let totalMinutesCounted = 0;
@@ -53,7 +95,7 @@ export class ScheduleOptimizer {
       const currentHour = Math.min(23, Math.floor(m / 60));
       const reading = hourly[currentHour];
       if (!reading || typeof reading.pm25 !== 'number') {
-        return null; // Incomplete readings
+        return null;
       }
       totalWeightedPM25 += reading.pm25 * 15;
       totalMinutesCounted += 15;
@@ -72,7 +114,7 @@ export class ScheduleOptimizer {
 
   /**
    * Core deterministic schedule optimizer.
-   * Compares valid alternative slots of identical duration within allowed windows.
+   * Evaluates candidate slots of identical duration within allowed windows using O(1) prefix queries.
    */
   public static optimize(
     request: HouseholdPlanRequest,
@@ -83,6 +125,8 @@ export class ScheduleOptimizer {
     comparisons: ActivityComparison[];
   } {
     const hourly = forecast.hourly;
+    // Build prefix sum table once for O(1) candidate evaluation
+    const prefixSum = this.buildPrefixSum(hourly);
 
     // 1. Compile all activities requested
     const allItems: Array<{
@@ -118,7 +162,7 @@ export class ScheduleOptimizer {
           windowStart: act.allowedWindowStart || '06:00',
           windowEnd: act.allowedWindowEnd || '21:00'
         });
-      })
+      });
     }
 
     // 2. Track committed intervals in suggested schedule
@@ -143,7 +187,11 @@ export class ScheduleOptimizer {
     // 3. Process each activity
     for (const item of allItems) {
       const originalStart = this.timeToMinutes(item.originalTime);
-      const originalPM25 = this.calculateAveragePM25(item.originalTime, item.durationMinutes, hourly);
+      const originalPM25 = this.calculateAveragePM25WithPrefixSum(
+        originalStart,
+        item.durationMinutes,
+        prefixSum
+      );
 
       usualTimeline.push({
         activityId: item.id,
@@ -187,10 +235,10 @@ export class ScheduleOptimizer {
       const windowEndMin = this.timeToMinutes(item.windowEnd);
 
       let bestSlotMinutes = originalStart;
-      let lowestPM25 = originalPM25 !== null ? originalPM25 : Infinity;
+      let lowestPM25 = originalPM25;
       let slotFoundWithLowerPM25 = false;
 
-      // Step through candidate slots in 15-minute intervals
+      // Step through candidate slots in 15-minute intervals (O(1) lookup per step)
       for (let candStart = windowStartMin; candStart <= windowEndMin - item.durationMinutes; candStart += 15) {
         const candidateInterval: TimeInterval = {
           id: item.id,
@@ -202,13 +250,11 @@ export class ScheduleOptimizer {
         const hasOverlap = committedIntervals.some(ci => this.isOverlapping(ci, candidateInterval));
         if (hasOverlap) continue;
 
-        const candPM25 = this.calculateAveragePM25(
-          this.minutesToTime(candStart),
+        const candPM25 = this.calculateAveragePM25WithPrefixSum(
+          candStart,
           item.durationMinutes,
-          hourly
+          prefixSum
         );
-
-        if (candPM25 === null) continue;
 
         // Require at least a 10 µg/m³ improvement to avoid trivial shuffling
         if (candPM25 < lowestPM25 - 10) {
@@ -226,8 +272,12 @@ export class ScheduleOptimizer {
       });
 
       const suggestedTimeStr = this.minutesToTime(bestSlotMinutes);
-      const suggestedPM25 = this.calculateAveragePM25(suggestedTimeStr, item.durationMinutes, hourly);
-      const delta = (originalPM25 !== null && suggestedPM25 !== null) ? suggestedPM25 - originalPM25 : null;
+      const suggestedPM25 = this.calculateAveragePM25WithPrefixSum(
+        bestSlotMinutes,
+        item.durationMinutes,
+        prefixSum
+      );
+      const delta = suggestedPM25 - originalPM25;
 
       if (slotFoundWithLowerPM25 && bestSlotMinutes !== originalStart) {
         comparisons.push({

@@ -69,7 +69,7 @@ export const App: React.FC = () => {
     }
   }, [request]);
 
-  const handleGeneratePlan = async (currentRequest: HouseholdPlanRequest) => {
+  const handleGeneratePlan = React.useCallback(async (currentRequest: HouseholdPlanRequest) => {
     setIsLoading(true);
     setError('');
 
@@ -194,26 +194,34 @@ export const App: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   // Initial load: generate plan with default/saved request
   useEffect(() => {
     handleGeneratePlan(request);
-  }, []);
+  }, [handleGeneratePlan]);
 
-  const handleRunSignatureDemo = () => {
+  const handleRunSignatureDemo = React.useCallback(() => {
     setRequest(DEFAULT_GHAZIABAD_REQUEST);
     handleGeneratePlan(DEFAULT_GHAZIABAD_REQUEST);
-  };
+  }, [handleGeneratePlan]);
 
-  const handleToggleLanguage = (lang: 'en' | 'hinglish') => {
+  const handleToggleLanguage = React.useCallback((lang: 'en' | 'hinglish') => {
     const updated = { ...request, preferredLanguage: lang };
     setRequest(updated);
     handleGeneratePlan(updated);
-  };
+  }, [request, handleGeneratePlan]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+      {/* Skip to Main Content Link for WCAG 2.1 AA Keyboard Navigation */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-emerald-600 focus:text-white focus:font-medium focus:rounded-md focus:shadow-xl focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        Skip to main content
+      </a>
+
       <Navbar
         onRunSignatureDemo={handleRunSignatureDemo}
         onOpenA11yModal={() => setIsA11yModalOpen(true)}
